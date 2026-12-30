@@ -14,7 +14,7 @@ COMMON_FIELDS: dict[str, set[str]] = {
     "unit": {"id", "name"},
     "invoice": {"id", "invoice_number", "customer_id", "status", "paid_status", "total"},
     "estimate": {"id", "estimate_number", "customer_id", "status", "total"},
-    "expense": {"id", "expense_date", "amount", "expense_category_id", "customer_id"},
+    "expense": {"id", "expense_date", "amount", "expense_category_id", "customer_id", "supplier_id", "currency_id"},
     "expense_category": {"id", "name", "description", "company_id"},
     "payment": {"id", "payment_number", "customer_id", "invoice_id", "amount", "payment_date"},
     "payment_method": {"id", "name", "type"},
@@ -183,6 +183,11 @@ class InvoiceShelfClient:
         url = f"{self.base_url}{path}"
         headers = self._get_headers(api_key)
         headers.update(self._public_headers)
+        if company_id := os.getenv("INVOICESHELF_COMPANY_ID"):
+            headers["company"] = company_id
+        pdf_response = kwargs.pop("pdf_response", False)
+        if "files" in kwargs:
+            headers.pop("Content-Type", None)
         async with httpx.AsyncClient(timeout=60.0) as client:
             response = await client.request(method, url, headers=headers, **kwargs)
             if response.status_code >= 400:
@@ -191,6 +196,11 @@ class InvoiceShelfClient:
                     f"{response.status_code} {response.reason_phrase} for {method} {path}: {body}",
                     request=response.request, response=response,
                 )
+            if pdf_response:
+                import base64
+                if response.status_code != 200 or len(response.content) > 10_000_000 or not response.content.startswith(b"%PDF-"):
+                    raise ValueError("Expected a PDF up to 10 MB")
+                return {"pdf_base64": base64.b64encode(response.content).decode()}
             if response.status_code == 204:
                 return {}
             if response.headers.get("content-type", "").startswith("application/json"):
@@ -556,7 +566,17 @@ class InvoiceShelfClient:
         return self._apply(data, api_key, include_all_fields, "expense")
 
     async def update_expense(self, expense_id: int, payload: dict[str, Any], api_key: Optional[str] = None, include_all_fields: bool = False) -> Any:
-        data = await self.put(f"{PREFIX}/expenses/{expense_id}", api_key, json=await self._normalize_payload(payload, api_key))
+        path = f"{PREFIX}/expenses/{expense_id}"
+        original = (await self.request("GET", path, api_key, convert_money=False))["data"]
+        company = os.getenv("INVOICESHELF_COMPANY_ID")
+        if company and str(original["company_id"]) != company:
+            raise ValueError("Company mismatch")
+        if int(payload.get("currency_id", original["currency_id"])) != int(original["currency_id"]):
+            if not {"amount", "exchange_rate"} <= payload.keys():
+                raise ValueError("Currency change requires amount and exchange rate")
+        patch = await self._normalize_payload({"currency_id": original["currency_id"], **payload}, api_key)
+        values = {k: original[k] for k in ("expense_date", "expense_category_id", "amount", "exchange_rate")}
+        data = await self.put(path, api_key, json={**values, **patch})
         return self._apply(data, api_key, include_all_fields, "expense")
 
     async def delete_expenses(self, ids: list[int], api_key: Optional[str] = None) -> Any:
@@ -923,3 +943,4 @@ class InvoiceShelfClient:
         if not include_all_fields and isinstance(result, list):
             result = _filter_fields(result, {"id", "name", "code"})
         return result
+
