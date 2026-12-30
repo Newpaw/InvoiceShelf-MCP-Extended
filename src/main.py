@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from toon_mcp import json_to_toon
 
 from .client import InvoiceShelfClient
+from . import purchases
 
 _current_user_token: ContextVar[Optional[str]] = ContextVar("current_user_token", default=None)
 
@@ -19,12 +20,15 @@ class AuthMiddleware:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http":
-            headers = dict(scope.get("headers", []))
-            auth_header = headers.get(b"authorization", b"").decode()
-            if auth_header.startswith("Bearer "):
-                _current_user_token.set(auth_header[7:])
-        await self.app(scope, receive, send)
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        header = dict(scope.get("headers", [])).get(b"authorization", b"")
+        key = header[7:].decode().strip() if header.startswith(b"Bearer ") else None
+        reset = _current_user_token.set(key)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            _current_user_token.reset(reset)
 
 
 mcp = FastMCP("InvoiceShelf-mcp-server")
@@ -1280,10 +1284,6 @@ async def update_expense(id: int, expense_date: str = None, expense_category_id:
     for k, v in [("expense_date", expense_date), ("expense_category_id", expense_category_id), ("amount", amount), ("currency_id", currency_id), ("expense_number", expense_number), ("payment_method_id", payment_method_id), ("customer_id", customer_id), ("notes", notes), ("exchange_rate", exchange_rate)]:
         if v is not None:
             payload[k] = v
-    if "currency_id" not in payload:
-        payload["currency_id"] = await get_client().resolve_company_currency_id(get_user_token())
-    if "exchange_rate" not in payload:
-        payload["exchange_rate"] = "1"
     return await get_client().update_expense(id, payload, get_user_token(), include_all_fields=ALLOW_ALL_AGGREGATE)
 
 @mcp.tool(
@@ -2063,6 +2063,9 @@ async def delete_role_by_id(id: int, ctx: Context = None) -> dict[str, Any]:
 # Entry Point
 # =============================================================================
 
+purchases.register(mcp, get_client, get_user_token)
+
+
 def main():
     if not os.getenv("INVOICESHELF_BASE_URL"):
         print("ERROR: INVOICESHELF_BASE_URL environment variable is required", file=sys.stderr)
@@ -2090,3 +2093,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
