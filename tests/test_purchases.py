@@ -154,3 +154,14 @@ class PurchaseTests(unittest.IsolatedAsyncioTestCase):
             await middleware({"type": "http", "headers": headers}, None, None)
         self.assertEqual(seen, ["other", None])
         self.assertEqual(main.get_user_token(), "test")
+
+    async def test_original_update_keeps_currency(self):
+        backend = main.get_client()
+        backend._bootstrap_seeded = True
+        backend._currencies_by_id = {2: {"precision": 2}}
+        await self.client.call_tool("update_expense", {"id": 1, "notes": "edited"})
+        sent = json.loads(self.calls[-1].content)
+        self.assertEqual(sent["amount"], 12345)
+        self.assertEqual(sent["currency_id"], 2)
+        self.assertEqual(sent["exchange_rate"], "1.25")
+        self.assertNotIn("taxes", sent)
