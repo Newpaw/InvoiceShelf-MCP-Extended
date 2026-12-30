@@ -2,9 +2,38 @@
 
 This repository contains a Model Context Protocol (MCP) server that acts
 as a secure, multi-tenant proxy between an AI Assistant and the
-InvoiceShelf backend API. It exposes **109 MCP tools** covering
-14 resource domains with full CRUD, search, dashboard,
+InvoiceShelf backend API. It exposes **122 MCP tools** including 109 original tools covering
+14 original resource domains with CRUD, search, dashboard,
 and relationship management.
+
+## Extended purchases (InvoiceShelf 3.0.0-alpha.18 API)
+
+This proxy has a separate /mcp endpoint. Keep native OAuth MCP enabled separately.
+Use one stateless process per company, with a matching restricted InvoiceShelf API bearer token
+supplied by the caller over TLS. Keep the proxy private. The proxy has no OAuth issuer.
+Company selection does not replace backend permissions. Test on a disposable company first.
+
+| Tools | Behavior |
+|---|---|
+| lookup_ares | Sends only an eight-digit company number to the Czech public ARES service. Review the result before creating a supplier. |
+| list_suppliers, get_supplier, create_supplier, update_supplier | Checks normalized names and tax IDs. Provide required fields on edits. An address list replaces the old list. |
+| list_bills, get_bill, create_bill_draft | Uses integer minor units, ISO dates and optional purchase tax IDs. Only creates drafts. Checks references for the same supplier. |
+| edit_purchase_expense | Sets supplier, category or notes after checking gross minor units. Existing update_expense still accepts major units. |
+| attach_expense_pdf, attach_bill_pdf, download_purchase_pdf | Base64 PDF, up to 10 MB before encoding. Client message limits may be lower. Upload only when no file exists. |
+| reconcile_george_csv | Read-only preview for base64 UTF-16 BOM or UTF-8 George CSV with Czech headers. CZK debits only. Supply the actual CZK currency ID. |
+
+A payment of 123.45 CZK uses 12345 minor units. Check the company, document and amount before writing.
+Review date/amount candidates manually. The preview does not create expenses or mark bills paid.
+Do not create a bill for an already recorded expense. Duplicate checks are preflight reads, not locks.
+Avoid concurrent edits. Inspect records before retrying interrupted writes.
+Only submit trusted documents. Base64 is transport encoding, not encryption.
+
+### Offline verification
+
+Install the dependencies pinned or constrained in pyproject.toml and run
+`python -m unittest discover -s tests`. The tests use an in-process MCP client and mock HTTP.
+Before rollout verify authentication, company isolation, pagination, a draft bill and a receipt
+round trip against a non-production InvoiceShelf instance. Existing native MCP clients are unchanged.
 
 ## ✨ Features
 
@@ -14,7 +43,7 @@ and relationship management.
 - **👥 Multi-Tenancy** — Uses Python `contextvars` to maintain thread-safe
   user identity isolation, ensuring all AI-driven actions are scoped to
   the authenticated user's permissions.
-- **📊 Full InvoiceShelf Coverage** — 109 tools mapped to InvoiceShelf
+- **📊 Original tools** — 109 tools mapped to InvoiceShelf
   API endpoints across 14 resource domains.
 - **⚡ TOON Optimization** — All list responses are automatically compressed
   using TOON (Token-Optimized Object Notation) to reduce token consumption
@@ -30,6 +59,7 @@ and relationship management.
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `INVOICESHELF_BASE_URL` | Yes | Docker-internal URL of the InvoiceShelf API |
+| `INVOICESHELF_COMPANY_ID` | Yes for purchases | Positive company ID pinned to this instance. Sent on all API calls. |
 | `MCP_SERVER_PORT` | Yes | Port number the MCP server listens on |
 | `ALLOW_ALL_AGGREGATE` | No | When `true`, aggregate listing tools honor the `include_all_fields` parameter. When `false` (default), the parameter is silently forced to `False` for aggregate list operations. |
 | `IS_STATEFUL` | No | When `true`, uses stateful Streamable HTTP with session tracking. When `false` (default), uses stateless mode. |
@@ -46,7 +76,8 @@ and relationship management.
     ```bash
     export INVOICESHELF_BASE_URL=http://localhost:8080
     export INVOICESHELF_PUBLIC_URL=https://invoiceshelf.example.com
-    export MCP_SERVER_PORT=80
+    export INVOICESHELF_COMPANY_ID=1  # replace with the test company ID
+    export MCP_SERVER_PORT=8081
     python -m src.main
     ```
 
@@ -82,7 +113,7 @@ The MCP server serves at `http://invoiceshelf-mcp:80/mcp`
 
 ## 🛠️ API Tool Mapping
 
-The server implements 109 MCP tools organized into the following
+The original server implements 109 MCP tools organized into the following
 categories:
 
 ### 🧾 Invoices (10 tools)
@@ -223,3 +254,4 @@ categories:
 - `get_active_exchange_rate_provider` — Get the active exchange-rate provider
 - `list_used_currencies_for_exchange` — List currencies used for exchange
 - `list_supported_currencies` — List currencies supported by an exchange-rate provider
+
