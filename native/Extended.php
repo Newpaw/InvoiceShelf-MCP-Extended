@@ -73,7 +73,7 @@ final class MissingReceipts extends PurchaseRead
             ->where('id', '>', $this->cursor($request))
             ->whereDoesntHave('media', fn ($query) => $query->where('collection_name', 'receipts'))
             ->with(['category', 'customer', 'paymentMethod', 'media'])->orderBy('id')->limit(50)
-            ->get()->map(fn ($expense) => ExpensePresenter::summary($expense))->all();
+            ->get()->map(fn ($expense) => ExpensePresenter::summary($expense) + ['currency_id' => (int) $expense->currency_id])->all();
         return Response::structured(['expenses' => $rows]);
     }
 }
@@ -160,6 +160,63 @@ final class AttachReviewedPdf extends McpTool
                 }
             }
             return Response::structured(['expense_id' => $id, 'attached' => true]);
+        });
+    }
+}
+
+#[Name('create_purchase_supplier')]
+#[Title('Create a purchase supplier')]
+#[Description('Create a supplier after confirming its name, currency and payment terms. Existing names or tax IDs are refused.')]
+#[IsReadOnly(false), IsIdempotent(false), IsDestructive(true), IsOpenWorld(false)]
+final class CreatePurchaseSupplier extends McpTool
+{
+    protected function writes(): bool
+    {
+        return true;
+    }
+
+    protected function ability(McpContext $context): ?array
+    {
+        return ['create', Supplier::class];
+    }
+
+    public function schema(JsonSchema $schema): array
+    {
+        return [
+            'name' => $schema->string()->required(),
+            'currency' => $schema->string()->required(),
+            'payment_terms' => $schema->integer()->required(),
+            'tax_id' => $schema->string(),
+            'confirm' => $schema->boolean()->required(),
+        ];
+    }
+
+    public function handle(Request $request, McpContext $context): ResponseFactory
+    {
+        abort_unless($context->canWrite() && $context->user->can('create', Supplier::class), 403);
+        $request->validate([
+            'name' => ['required','string','max:255'],
+            'currency' => ['required','string','size:3'],
+            'payment_terms' => ['required','integer','between:0,3650'],
+            'tax_id' => ['nullable','string','max:255'],
+            'confirm' => ['required','accepted'],
+        ]);
+        $company = (int) $context->company->id;
+        $name = trim($request->get('name'));
+        $tax = trim((string) $request->get('tax_id'));
+        $currency = \App\Domains\Money\Models\Currency::query()->where('code', strtoupper($request->get('currency')))->firstOrFail();
+        return Cache::lock("mcp-supplier:$company", 30)->block(3, function () use ($context, $request, $company, $name, $tax, $currency) {
+            $normalize = static fn ($value) => mb_strtolower(preg_replace('/\s+/u', '', (string) $value));
+            foreach (Supplier::query()->forCompany($company)->select(['name', 'tax_id'])->cursor() as $row) {
+                if ($normalize($row->name) === $normalize($name) || ($tax !== '' && $normalize($row->tax_id) === $normalize($tax))) {
+                    return Response::structured(['created' => false, 'reason' => 'possible_duplicate']);
+                }
+            }
+            $supplier = app(\App\Domains\Purchases\Application\SupplierService::class)->save(null, $company, $context->user->id, [
+                'name' => $name, 'tax_id' => $tax ?: null, 'currency_id' => $currency->id,
+                'payment_terms' => (int) $request->get('payment_terms'), 'enabled' => true,
+            ]);
+            return Response::structured(['created' => true, 'id' => $supplier->id, 'name' => $supplier->name]);
         });
     }
 }
