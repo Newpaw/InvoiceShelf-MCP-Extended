@@ -1,0 +1,31 @@
+name: invoiceshelf-intake-dev
+services:
+  mcp:
+    build: .
+    user: "${INTAKE_UID:-1000}:${INTAKE_GID:-1000}"
+    ports:
+      - "127.0.0.1:${INTAKE_PORT:-5821}:5821"
+    environment:
+      INVOICESHELF_COMPANY_ID: ${INVOICESHELF_COMPANY_ID:?required}
+      INVOICESHELF_BASE_URL: ${INVOICESHELF_BASE_URL:?required}
+      INTAKE_ROOT: /data
+      INTAKE_TOKEN_SHA256: ${INTAKE_TOKEN_SHA256:?required}
+      MCP_SERVER_PORT: 5821
+      IS_STATEFUL: "false"
+    volumes:
+      - "${INTAKE_DIR:?private directory required}:/data"
+  collector:
+    profiles: [collect]
+    build: .
+    user: "${INTAKE_UID:-1000}:${INTAKE_GID:-1000}"
+    command: ["python", "-m", "src.collect"]
+    environment:
+      INVOICESHELF_COMPANY_ID: ${INVOICESHELF_COMPANY_ID:?required}
+      INTAKE_ROOT: /data
+      INTAKE_IMAP_HOST: ${INTAKE_IMAP_HOST:-}
+      INTAKE_IMAP_USER: ${INTAKE_IMAP_USER:-}
+      INTAKE_IMAP_FOLDER: ${INTAKE_IMAP_FOLDER:-Invoices}
+      INTAKE_PASSWORD_FILE: /run/secrets/imap
+    volumes:
+      - "${INTAKE_DIR:?private directory required}:/data"
+      - "${INTAKE_IMAP_SECRET:-/dev/null}:/run/secrets/imap:ro"

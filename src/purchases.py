@@ -269,3 +269,7 @@ def register(mcp, client, token):
         return [{"date": d, "amount_minor": a, "counterparty": name,
                  "candidate_ids": matches.get((d, a), []), "same_date_amount_count": counts[d, a]}
                 for d, a, name in debits]
+
+    if os.getenv("INTAKE_ROOT"):
+        from . import intake
+        intake.register(read, write, token, attach_expense_pdf, reconcile_george_csv)

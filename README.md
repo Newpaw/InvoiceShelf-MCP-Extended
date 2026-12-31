@@ -5,6 +5,8 @@ as a secure, multi-tenant proxy between an AI Assistant and the
 InvoiceShelf backend API. It exposes **122 MCP tools** including 109 original tools covering
 14 original resource domains with CRUD, search, dashboard,
 and relationship management.
+Optional [private document inbox](INTAKE.md) adds seven tools for a total of 129.
+
 
 ## Extended purchases (InvoiceShelf 3.0.0-alpha.18 API)
 
@@ -254,4 +256,3 @@ categories:
 - `get_active_exchange_rate_provider` — Get the active exchange-rate provider
 - `list_used_currencies_for_exchange` — List currencies used for exchange
 - `list_supported_currencies` — List currencies supported by an exchange-rate provider
-
