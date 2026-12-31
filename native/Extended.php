@@ -147,7 +147,9 @@ final class AttachReviewedPdf extends McpTool
             abort_unless((int) $expense->amount === (int) $request->get('amount_minor')
                 && (int) $expense->currency_id === (int) $request->get('currency_id'), 409);
             $manager = app(ExpenseReceiptManager::class);
-            abort_if($manager->first($expense) !== null, 409);
+            if ($manager->first($expense) !== null) {
+                return Response::structured(['expense_id' => $id, 'attached' => false, 'reason' => 'receipt_already_exists']);
+            }
             $file = tempnam(sys_get_temp_dir(), 'receipt-');
             abort_if($file === false, 500);
             try {

@@ -48,6 +48,7 @@ def database():
                 expense_id INTEGER UNIQUE, created TEXT DEFAULT CURRENT_TIMESTAMP, payload BLOB);
             CREATE UNIQUE INDEX IF NOT EXISTS invoice_key ON docs(vendor,lower(reference))
                 WHERE reference<>'' AND state='reviewed';
+            CREATE TABLE IF NOT EXISTS hints(id TEXT PRIMARY KEY, detail TEXT);
             CREATE TABLE IF NOT EXISTS events(
                 id TEXT, state TEXT, note TEXT, actor TEXT, at TEXT DEFAULT CURRENT_TIMESTAMP);
             """)
@@ -81,6 +82,16 @@ def add(period, filename, data, source):
     else:
         raise ValueError("Expected PDF or George CSV")
     key = hashlib.sha256(data).hexdigest()
+    if kind == "pdf":
+        with database() as db:
+            if not db.execute("SELECT 1 FROM hints WHERE id=?", (key,)).fetchone():
+                from .extract import inspect_pdf
+                hints = inspect_pdf(data)
+                expected = os.getenv("INTAKE_BUYER_ICO")
+                actual = hints.get("fields", {}).get("buyer_ico")
+                if expected and actual and expected != actual:
+                    raise ValueError("Wrong buyer for this company")
+                db.execute("INSERT OR IGNORE INTO hints VALUES(?,?)", (key, json.dumps(hints)))
     with database() as db:
         inserted = db.execute("INSERT OR IGNORE INTO docs(id,period,kind,vendor,source,payload) VALUES(?,?,?,?,?,?)",
                               (key, period, kind, vendor, source, data)).rowcount
@@ -124,6 +135,8 @@ def package(period, include_pending):
                 raise ValueError("Package exceeds 40 MB")
             info = {k: row[k] for k in FIELDS.split(",")}
             ext = "csv" if row["kind"] == "statement" else "pdf"
+            hints = db.execute("SELECT detail FROM hints WHERE id=?", (row["id"],)).fetchone()
+            info["suggestions"] = json.loads(hints[0]) if hints else None
             info["path"] = f'{row["state"]}/{row["id"]}.{ext}'
             archive.writestr(info["path"], row["payload"])
             info["history"] = [dict(e) for e in db.execute("SELECT * FROM events WHERE id=? ORDER BY rowid", (row["id"],))]
@@ -168,7 +181,8 @@ def register(read, write, token, attach, reconcile):
         authorize()
         with database() as db:
             row = document(db, document_id)
-            return {"kind": row["kind"], "base64": base64.b64encode(row["payload"]).decode()}
+            hints = db.execute("SELECT detail FROM hints WHERE id=?", (document_id,)).fetchone()
+            return {"kind": row["kind"], "suggestions": json.loads(hints[0]) if hints else None, "base64": base64.b64encode(row["payload"]).decode()}
 
     @write
     async def intake_review(document_id: str, decision: Literal["reviewed", "rejected", "pending"],

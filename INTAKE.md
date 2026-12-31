@@ -51,3 +51,13 @@ when INTAKE_ROOT is set at startup. The local queue is separate from InvoiceShel
   Database and exports contain plaintext financial data. Apply a local retention policy.
   PDF validation is structural only. Maximum 10 MB per PDF, 2M encoded CSV characters,
   15 MB per email and 40 MB of document data per package.
+
+## Extraction
+New PDF uploads are parsed in a resource-limited child process on Linux (first four pages).
+Suggestions are available through the Python intake_get tool and ZIP manifest. Native OAuth
+exposes aggregate counts only. No raw file or text is sent to external AI providers.
+INTAKE_BUYER_ICO rejects a conflicting Czech buyer ID when explicitly detected on intake.
+This heuristic cannot validate missing IDs, old records or direct native attachments.
+Always check the buyer before posting. To add a second, independent suggestion set,
+configure INTAKE_OLLAMA_MODEL with a preinstalled model on loopback in the same network
+namespace. Leave unset without a local model. AI results never authorize writes.
