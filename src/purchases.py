@@ -80,7 +80,12 @@ def register(mcp, client, token):
         if not key:
             raise ValueError("Bearer token required")
         company()
-        return await client().request(method, "/api/v1/" + path, key, convert_money=False, **kwargs)
+        result = await client().request(method, "/api/v1/" + path, key, convert_money=False, **kwargs)
+        data = result.get("data", result) if isinstance(result, dict) else result
+        for row in data if isinstance(data, list) else [data]:
+            if isinstance(row, dict) and "company_id" in row and int(row["company_id"]) != company():
+                raise ValueError("Resource or company mismatch")
+        return result
 
     async def record(path):
         result = (await api("GET", path))["data"]
@@ -168,8 +173,11 @@ def register(mcp, client, token):
         """Create a DRAFT only. ISO dates, positive FX rate, prices in minor units, optional purchase tax IDs.
         Check existing expenses first. Do not book a previously recorded expense again.
         """
-        if not reference.strip() or not items or exchange_rate <= 0:
+        if not reference.strip() or not items or not exchange_rate.is_finite() or exchange_rate <= 0:
             raise ValueError("Reference, lines and positive rate required")
+        issued, due = (datetime.strptime(d, "%Y-%m-%d").date() for d in (document_date, due_date))
+        if due < issued or issued.isoformat() != document_date or due.isoformat() != due_date:
+            raise ValueError("Expected ISO dates with due date on or after issue date")
         async for bill in rows("bills", supplier_id=supplier_id):
             if (bill.get("reference") or "").strip().casefold() == reference.strip().casefold():
                 raise ValueError("Duplicate supplier reference")

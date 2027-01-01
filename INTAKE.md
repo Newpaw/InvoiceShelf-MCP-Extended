@@ -39,8 +39,8 @@ when INTAKE_ROOT is set at startup. The local queue is separate from InvoiceShel
 - intake_reconcile previews CZK debits by date and exact amount. Check counterparty,
   references and repeated charges manually. FX, split payments and missing matches need review.
 - Use intake_review with the confirmed period and reviewer note. Use a consistent vendor
-  key and reference. Identical bytes are deduplicated across periods; the same reviewed
-  reference under one vendor is rejected. Events identify a credential, not an individual.
+  key and reference. Identical bytes are deduplicated across periods; the same reference under one vendor is blocked during review,
+  reservation and after linking. Existing duplicates require manual reconciliation. Events identify a credential, not an individual.
 - intake_attach requires a reviewed PDF, explicit expense ID, reference and expected
   gross minor units. Check the recipient, currency and vendor first. No automatic posting.
   If uploading persists, inspect the remote receipt before manual recovery. Never retry blind.
@@ -54,10 +54,11 @@ when INTAKE_ROOT is set at startup. The local queue is separate from InvoiceShel
 
 ## Extraction
 New PDF uploads are parsed in a resource-limited child process on Linux (first four pages).
-Suggestions are available through the Python intake_get tool and ZIP manifest. Native OAuth
-exposes aggregate counts only. No raw file or text is sent to external AI providers.
+Suggestions are available through the Python intake_get tool and ZIP manifest. The native queue returns suggestions and metadata via the private bridge.
+The summary mount exposes only aggregate counts. No raw file or text is sent to external AI providers.
 INTAKE_BUYER_ICO rejects a conflicting Czech buyer ID when explicitly detected on intake.
 This heuristic cannot validate missing IDs, old records or direct native attachments.
+Suggestions are cached on first import. Updating the parser does not replace existing hints.
 Always check the buyer before posting. To add a second, independent suggestion set,
 configure INTAKE_OLLAMA_MODEL with a preinstalled model on loopback in the same network
 namespace. Leave unset without a local model. AI results never authorize writes.

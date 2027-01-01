@@ -93,3 +93,6 @@ class IntakeTests(unittest.IsolatedAsyncioTestCase):
             statement = intake.add(MONTH, "bank.csv", CSV, "drop")
             result = await client.call_tool("intake_reconcile", dict(document_id=statement["id"], czk_currency_id=1))
             self.assertEqual(result.data[0]["candidate_ids"], [5])
+            intake.review(statement["id"], "rejected", "wrong period", "", "", MONTH, "user")
+            with self.assertRaises(ToolError):
+                await client.call_tool("intake_reconcile", dict(document_id=statement["id"], czk_currency_id=1))

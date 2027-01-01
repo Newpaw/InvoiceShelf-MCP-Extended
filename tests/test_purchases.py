@@ -111,6 +111,8 @@ class PurchaseTests(unittest.IsolatedAsyncioTestCase):
                     items=[dict(description="test", price=12345, quantity="1", expense_category_id=4)])
         with self.assertRaises(ToolError):
             await self.client.call_tool("create_bill_draft", args)
+        with self.assertRaises(ToolError):
+            await self.client.call_tool("create_bill_draft", args | {"reference": "NEW", "due_date": "2025-01-01"})
         await self.client.call_tool("create_bill_draft", args | {"reference": "NEW"})
         body = json.loads(self.calls[-1].content)
         self.assertEqual(body["status"], "DRAFT")
@@ -165,3 +167,28 @@ class PurchaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sent["currency_id"], 2)
         self.assertEqual(sent["exchange_rate"], "1.25")
         self.assertNotIn("taxes", sent)
+
+    async def test_mismatched_list_company(self):
+        self.expense["company_id"] = 9
+        with self.assertRaises(ToolError):
+            await self.client.call_tool("reconcile_george_csv", {
+                "csv_base64": base64.b64encode(
+                    "Datum zaúčtování,Částka,Měna,Název protiúčtu\n01.02.2026,-123.45,CZK,A".encode()
+                ).decode(), "czk_currency_id": 2})
+        self.assertEqual(len(self.calls), 1)
+
+    async def test_invalid_headers_are_rejected(self):
+        async def handler(*args):
+            self.fail("Invalid credentials reached the application")
+
+        async def send(message):
+            if "status" in message:
+                self.assertEqual(message["status"], 401)
+                statuses.append(message["status"])
+
+        statuses = []
+        for values in ([b"Bearer a", b"Bearer b"], [b"Bearer "], [b"Bearer "+bytes([255])]):
+            await main.AuthMiddleware(handler)(
+                {"type": "http", "headers": [(b"authorization", v) for v in values]}, None, send)
+        self.assertEqual(len(statuses), 3)
+        self.assertEqual(main.get_user_token(), "test")

@@ -190,10 +190,9 @@ class InvoiceShelfClient:
             headers.pop("Content-Type", None)
         async with httpx.AsyncClient(timeout=60.0) as client:
             response = await client.request(method, url, headers=headers, **kwargs)
-            if response.status_code >= 400:
-                body = response.text[:500]
+            if not response.is_success:
                 raise httpx.HTTPStatusError(
-                    f"{response.status_code} {response.reason_phrase} for {method} {path}: {body}",
+                    f"{response.status_code} {response.reason_phrase} for {method}",
                     request=response.request, response=response,
                 )
             if pdf_response:

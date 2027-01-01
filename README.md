@@ -1,12 +1,18 @@
-# InvoiceShelf MCP Multitenant Proxy Server
+# InvoiceShelf MCP Extended
 
-This repository contains a Model Context Protocol (MCP) server that acts
-as a secure, multi-tenant proxy between an AI Assistant and the
-InvoiceShelf backend API. It exposes **122 MCP tools** including 109 original tools covering
-14 original resource domains with CRUD, search, dashboard,
-and relationship management.
-Optional [private document inbox](INTAKE.md) adds seven tools for a total of 129.
+Two independent integrations share purchase review code. Tool counts are per endpoint.
 
+| Integration | Entry point | Authentication | Tools |
+| --- | --- | --- | --- |
+| [Native overlay](native/README.md) | InvoiceShelf /mcp | Existing InvoiceShelf OAuth | 39 upstream + 12 extensions before permission filtering |
+| Python proxy | python -m src.main | Caller bearer token forwarded to the REST API | 109 upstream + 13 purchase tools |
+| [Optional inbox](INTAKE.md) | Same Python proxy with INTAKE_ROOT | Pinned credential for local operations | 7 additional tools, 129 total |
+
+The native image patches InvoiceShelf during build. It does not install a module.
+The Python HTTP proxy is unnecessary for the native endpoint. Native queue tools
+require a private bridge. Use separate volumes, identities and sockets per company
+and environment. Keep the proxy behind a trusted access boundary. A bearer header
+alone does not establish a valid backend identity for local operations.
 
 ## Extended purchases (InvoiceShelf 3.0.0-alpha.18 API)
 
@@ -37,25 +43,6 @@ Install the dependencies pinned or constrained in pyproject.toml and run
 Before rollout verify authentication, company isolation, pagination, a draft bill and a receipt
 round trip against a non-production InvoiceShelf instance. Existing native MCP clients are unchanged.
 
-## ✨ Features
-
-- **🔑 Identity Passthrough** — Extracts the `Authorization: Bearer <token>`
-  header from incoming HTTP requests and forwards it to the InvoiceShelf
-  API without server-side authentication.
-- **👥 Multi-Tenancy** — Uses Python `contextvars` to maintain thread-safe
-  user identity isolation, ensuring all AI-driven actions are scoped to
-  the authenticated user's permissions.
-- **📊 Original tools** — 109 tools mapped to InvoiceShelf
-  API endpoints across 14 resource domains.
-- **⚡ TOON Optimization** — All list responses are automatically compressed
-  using TOON (Token-Optimized Object Notation) to reduce token consumption
-  and maximize context window efficiency.
-- **⚡ Efficient Gets** — GET responses return only commonly used fields by
-  default. Full objects are available via an `include_all_fields` flag.
-- **🧪 Comprehensive Testing** — 208 automated tests covering all tool
-  domains, run via the test runner pipeline.
-- 🏷️ Tool Annotations — All tools expose standard MCP ToolAnnotations hints (readOnlyHint, destructiveHint, idempotentHint, openWorldHint). The tags field carries grouping metadata (basic/primary/advanced + invoiceshelf).
-
 ## 🔧 Environment Variables
 
 | Variable | Required | Description |
@@ -72,7 +59,7 @@ round trip against a non-production InvoiceShelf instance. Existing native MCP c
 1. Ensure you have Python 3.12+ installed.
 2. Install dependencies:
     ```bash
-    pip install fastmcp httpx pydantic uvicorn toon-mcp-server
+    python -m pip install .
     ```
 3. Run the server:
     ```bash
@@ -92,26 +79,23 @@ docker build -t invoiceshelf-mcp:latest .
 docker run -d --name invoiceshelf-mcp \
     -e INVOICESHELF_BASE_URL="http://invoiceshelf-app:8080" \
     -e INVOICESHELF_PUBLIC_URL="https://invoiceshelf.example.com" \
+    -e INVOICESHELF_COMPANY_ID=1 \
     -e MCP_SERVER_PORT=80 \
     invoiceshelf-mcp:latest
+```
 
 The MCP server serves at `http://invoiceshelf-mcp:80/mcp`
 (Streamable HTTP).
-```
 
-## ⚠️ Important Notes
+## Operational limits
 
-- **📋 `include_all_fields`** — The `include_all_fields` parameter (available
-  on all `get_*` and `list_*` tools) controls whether all available fields
-  are included in responses. Defaults to `False` for performance; set to
-  `True` only when additional fields are needed.
-- **⚡ TOON Compression** — All list responses are automatically compressed
-  using TOON (Token-Optimized Object Notation) to reduce token
-  consumption by 30-60%.
-- **📝 Required Fields & Defaults** — Each `create_*` tool requires specific
-  key fields (e.g. `name` for resources). All other fields default to
-  empty strings or reasonable values. The company assignment is
-  automatically set to the authenticated user's company for most resources.
+Use stateless HTTP for multiple callers. Stateful sessions require a single trusted
+identity per process. Company headers select a backend context. They do not restrict
+what an overprivileged token can access. Restrict credentials at the backend.
+Keep imports and exports outside the build context. Never commit customer files.
+For a release, audit the installed environment with pip-audit and run the test suite
+against the exact dependency versions built. Python mocks do not validate Laravel
+policies. Test the native image separately before deployment.
 
 ## 🛠️ API Tool Mapping
 

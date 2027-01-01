@@ -1,0 +1,8 @@
+**
+!Dockerfile
+!pyproject.toml
+!src/
+!src/*.py
+!native/
+!native/*.php
+!native/Dockerfile

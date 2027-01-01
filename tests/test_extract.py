@@ -13,6 +13,14 @@ class ExtractTests(unittest.TestCase):
             self.assertEqual((data['vendor'], data['reference'], data['gross_minor'], data['currency']),
                              (vendor, "A-1234", 123210, "USD"))
 
+    def test_usage_invoice(self):
+        data = parse("Twilio Inc.\nInvoice Amount \nin USD\n$14.87\nNo payment due\n"
+                     "Invoice Number\nEX-01\nInvoice for Example\nSubtotal $12.30")
+        self.assertEqual((data["reference"], data["buyer"], data["currency"], data["gross_minor"]),
+                         ("EX-01", "Example", "USD", 1487))
+        self.assertNotIn("gross_minor", parse("Subtotal $12.30"))
+        self.assertEqual(parse("Subtotal $12.30\nTotal due $14.87")["gross_minor"], 1487)
+
     def test_czech(self):
         fields = parse("0123456789Faktura\nOdběratel\nTest\nIČ: 12345678\nK úhradě\n12 345,60 Kč")
         self.assertEqual(fields["buyer_ico"], "12345678")

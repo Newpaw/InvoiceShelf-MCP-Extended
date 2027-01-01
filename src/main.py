@@ -22,8 +22,14 @@ class AuthMiddleware:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        header = dict(scope.get("headers", [])).get(b"authorization", b"")
-        key = header[7:].decode().strip() if header.startswith(b"Bearer ") else None
+        headers = [v for k, v in scope.get("headers", []) if k.lower() == b"authorization"]
+        header = headers[0] if len(headers) == 1 else b""
+        scheme, _, value = header.partition(b" ")
+        key = value.strip().decode("ascii") if scheme.lower() == b"bearer" and value.isascii() else None
+        if headers and (not key or not key.isprintable() or " " in key):
+            await send({"type": "http.response.start", "status": 401, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+            return
         reset = _current_user_token.set(key)
         try:
             await self.app(scope, receive, send)

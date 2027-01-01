@@ -102,6 +102,8 @@ def add(period, filename, data, source):
 
 
 def review(key, decision, note, vendor, reference, period, actor):
+    if decision not in ("pending", "reviewed", "rejected"):
+        raise ValueError("Invalid review decision")
     if not note.strip() or len(note) > 500:
         raise ValueError("Review note required, maximum 500 characters")
     with database() as db:
@@ -111,8 +113,15 @@ def review(key, decision, note, vendor, reference, period, actor):
             raise ValueError("Linked or in-flight document")
         if row["kind"] == "statement":
             vendor, reference = "bank", ""
-        elif decision == "reviewed" and (not vendor.strip() or vendor.lower() == "unknown" or not reference.strip()):
+        elif decision == "reviewed" and (not vendor.strip() or vendor.strip().lower() == "unknown" or not reference.strip()):
             raise ValueError("Confirm vendor and invoice reference")
+        # BEGIN IMMEDIATE serializes review with reservations, including legacy databases.
+        if decision == "reviewed" and reference.strip() and db.execute(
+            """SELECT 1 FROM docs WHERE id<>? AND vendor=? AND lower(reference)=lower(?)
+               AND state IN ('reviewed','uploading','linked') LIMIT 1""",
+            (key, vendor.strip().lower(), reference.strip()),
+        ).fetchone():
+            raise ValueError("Vendor and reference already reviewed")
         try:
             db.execute("UPDATE docs SET state=?,reason=?,vendor=?,reference=?,period=? WHERE id=?",
                        (decision, note, vendor.strip().lower(), reference.strip(), period_key(period), key))
@@ -196,7 +205,7 @@ def register(read, write, token, attach, reconcile):
         authorize()
         with database() as db:
             row = document(db, document_id)
-            if row["kind"] != "statement":
+            if row["kind"] != "statement" or row["state"] == "rejected":
                 raise ValueError("Select a statement")
         return await reconcile(base64.b64encode(row["payload"]).decode(), czk_currency_id)
 

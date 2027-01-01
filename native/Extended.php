@@ -69,6 +69,7 @@ final class PurchaseSuppliers extends PurchaseRead
 
     public function handle(Request $request, McpContext $context): ResponseFactory
     {
+        abort_unless($this->shouldRegister($context), 403);
         $rows = Supplier::query()->where('company_id', $context->company->id)
             ->where('id', '>', $this->cursor($request))->orderBy('id')->limit(50)
             ->toBase()->get(['id', 'name', 'enabled', 'payment_terms', 'currency_id'])->all();
@@ -84,6 +85,7 @@ final class MissingReceipts extends PurchaseRead
 {
     public function handle(Request $request, McpContext $context): ResponseFactory
     {
+        abort_unless($this->shouldRegister($context), 403);
         $rows = Expense::query()->where('company_id', $context->company->id)
             ->where('id', '>', $this->cursor($request))
             ->whereDoesntHave('media', fn ($query) => $query->where('collection_name', 'receipts'))
@@ -106,6 +108,7 @@ final class IntakeOverview extends PurchaseRead
 
     public function handle(Request $request, McpContext $context): ResponseFactory
     {
+        abort_unless($this->shouldRegister($context), 403);
         $company = (int) $context->company->id;
         $path = "/mnt/intake-summary/$company.json";
         if (!is_readable($path)) {
@@ -146,6 +149,7 @@ final class AttachReviewedPdf extends McpTool
 
     public function handle(Request $request, McpContext $context): ResponseFactory
     {
+        abort_unless($this->shouldRegister($context), 403);
         abort_unless($context->canWrite(), 403);
         $request->validate([
             'expense_id' => ['required','integer','min:1'],
@@ -212,6 +216,7 @@ final class CreatePurchaseSupplier extends McpTool
 
     public function handle(Request $request, McpContext $context): ResponseFactory
     {
+        abort_unless($this->shouldRegister($context), 403);
         abort_unless($context->canWrite() && $context->user->can('create', Supplier::class), 403);
         $request->validate([
             'name' => ['required','string','max:255'],

@@ -25,7 +25,13 @@ def parse(text):
         "issued": value(r"(?:Invoice date|Datum vystavení)[: ]+([0-9./-]{8,10})"),
         "due": value(r"(?:Due date|Datum splatnosti)[: ]+([0-9./-]{8,10})"),
     }
-    total = re.search(r"(?:K úhradě(?:konstantní: *\d+)?|Total|Amount due)[:\s]+(USD|EUR|CZK|\$|€)? *([0-9][0-9 ,.]*[.,]\d{2})(?!\d) *(Kč|CZK|USD|EUR|€|\$)?", text, re.I)
+    if re.search(r"(?im)^\s*Twilio Inc\.\s*$", text):
+        fields.update(vendor="Twilio Inc.", buyer=value(r"Invoice for[ \t]+([^\n]+)"),
+                      reference=value(r"Invoice Number\s+([\w/-]+)"),
+                      issued=value(r"Issue Date\s+([A-Za-z]{3} \d{1,2} \d{4})"))
+    total = re.search(r"Invoice Amount\s+in\s+(USD)\s+\$([0-9,]+\.\d{2})(?!\d) *(USD)?", text, re.I)
+    if not total:
+        total = re.search(r"(?:K úhradě(?: celkem)?(?:konstantní: *\d+)?|\bTotal(?: due)?|Amount due)[:\s]+(USD|EUR|CZK|\$|€)? *([0-9][0-9 ,.]*[.,]\d{2})(?!\d) *(Kč|CZK|USD|EUR|€|\$)?", text, re.I)
     if total:
         currency = (total[1] or total[3] or "").upper()
         fields["currency"] = {"KČ":"CZK","€":"EUR","$":None}.get(currency,currency)

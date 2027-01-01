@@ -21,6 +21,8 @@ def dispatch(req):
         suffix = req["format"]
         if suffix not in ("pdf", "csv"):
             raise ValueError("invalid_format")
+        if suffix == "pdf" and len(raw) > 5_000_000:
+            raise ValueError("PDF exceeds native attachment limit")
         result = add(req["period"], "upload." + suffix, raw, actor)
         return {**result, **detail(result["id"])}
     if action == "queue":

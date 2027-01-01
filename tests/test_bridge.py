@@ -29,6 +29,22 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             dispatch(dict(args,action="statement"))
 
+    def test_duplicate_after_reservation_and_link(self):
+        with patch("src.extract.inspect_pdf", return_value={}):
+            first, second = [dispatch(dict(self.args, action="upload", format="pdf",
+                             payload=base64.b64encode(b"%PDF-1.4%%EOF" + tail).decode()))["id"]
+                             for tail in (b"", b" ")]
+        review = dict(self.args, action="review", decision="reviewed", note="fixture",
+                      vendor="Test", reference="Test-1", id=first)
+        with self.assertRaises(ValueError):
+            dispatch(dict(review, vendor=" unknown "))
+        dispatch(review)
+        for action in ("reserve", "complete"):
+            dispatch(dict(self.args, action=action, id=first, expense_id=3,
+                          currency="CZK", amount_minor=100, reference="Test-1"))
+            with self.assertRaisesRegex(ValueError, "already reviewed"):
+                dispatch(dict(review, id=second, vendor=" TEST ", reference="test-1"))
+
     def test_receipt_recovery(self):
         def upload(content):
             return dispatch(dict(self.args, action="upload",format="pdf",
