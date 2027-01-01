@@ -24,3 +24,18 @@ class ExpensePatchTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.client.update_expense(1, {"currency_id": 3}, "test")
         self.client.put.assert_not_awaited()
+
+    async def test_mcp_notes_edit_does_not_inject_company_defaults(self):
+        from unittest.mock import patch
+
+        from fastmcp import Client
+        from src import main
+
+        token = main._current_user_token.set("test")
+        self.addCleanup(main._current_user_token.reset, token)
+        self.client._company_currency_id = 1
+        with patch.object(main, "_client", self.client):
+            async with Client(main.mcp) as mcp:
+                await mcp.call_tool("update_expense", {"id": 1, "notes": "edited"})
+        sent = self.client.put.await_args.kwargs["json"]
+        self.assertEqual((sent["amount"], sent["currency_id"], sent["exchange_rate"]), (12345, 2, "1.25"))
