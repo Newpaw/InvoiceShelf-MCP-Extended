@@ -12,7 +12,7 @@ def publish(directory):
         summary = dict(company=company(), generated=datetime.now(timezone.utc).isoformat(),
                        counts=[dict(row) for row in rows])
     target = Path(directory) / f"{company()}.json"
-    temp = target.with_suffix(".tmp")
+    temp = target.with_suffix(f".{os.getpid()}.tmp")
     temp.write_text(json.dumps(summary))
     temp.chmod(0o644)
     os.replace(temp, target)

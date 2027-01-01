@@ -17,3 +17,23 @@ currency ID, a PDF of up to 5 MB and the update policy. It accepts a manually
 verified file and does not update the Python review status.
 The 129 tools of the Python REST proxy are separate and do not accept OAuth.
 Rollback by restoring the original image and removing the summary mount.
+
+## Purchase workflow
+The current overlay registers 50 tools before role filtering. Refresh connector tools
+after deployment. First try purchase_review_queue for an empty test month.
+stage_purchase_document takes base64 PDF or George CSV. Use purchase_review_queue
+for extraction suggestions, match_purchase_statement for candidate IDs (no ledger
+mutation, maximum 20 candidates per debit), review_purchase_document for an explicit
+decision, edit_purchase_supplier for email or terms and assign_expense_supplier for
+an unassigned expense. Attachment remains a separate explicit operation.
+Review does not pay, file, send, or post anything.
+
+Run python -m src.bridge with no network in a separate container with the same review
+and summary volumes as the collector. Set INTAKE_ROOT, INTAKE_BUYER_ICO and
+INVOICESHELF_COMPANY_ID identically. Use a private shared /bridge volume for the
+Unix socket. Set its process group to the InvoiceShelf app GID (82 on this image).
+Mount /bridge read-only in the app. No other clients should mount that socket.
+The bridge rejects other companies. Use one deployment per company.
+The DEV access policy allows expense viewers to inspect staged metadata and debit
+candidates, and expense creators on write connections to review. Before real use,
+agree on separate bank access and reviewer roles. Do not mix DEV and live data.

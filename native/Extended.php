@@ -56,7 +56,7 @@ final class PurchaseSuppliers extends PurchaseRead
     {
         $rows = Supplier::query()->where('company_id', $context->company->id)
             ->where('id', '>', $this->cursor($request))->orderBy('id')->limit(50)
-            ->toBase()->get(['id', 'name', 'enabled'])->all();
+            ->toBase()->get(['id', 'name', 'enabled', 'payment_terms', 'currency_id'])->all();
         return Response::structured(['suppliers' => $rows]);
     }
 }
