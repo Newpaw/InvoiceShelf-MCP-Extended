@@ -4,3 +4,16 @@ QuickReference.md
 __pycache__/
 src/__init__*
 TestingProcessAudit*
+
+# Local credentials, accounting data and temporary files
+.env
+.env.*
+!.env.example
+*.pdf
+*.csv
+*.sqlite*
+*.zip
+.intmp/
+chat_files/
+upload/
+.venv/

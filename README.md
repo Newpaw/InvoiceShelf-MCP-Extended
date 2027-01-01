@@ -1,35 +1,54 @@
-# InvoiceShelf MCP Multitenant Proxy Server
+# InvoiceShelf MCP Extended
 
-This repository contains a Model Context Protocol (MCP) server that acts
-as a secure, multi-tenant proxy between an AI Assistant and the
-InvoiceShelf backend API. It exposes **109 MCP tools** covering
-14 resource domains with full CRUD, search, dashboard,
-and relationship management.
+Two independent integrations share purchase review code. Tool counts are per endpoint.
 
-## ✨ Features
+| Integration | Entry point | Authentication | Tools |
+| --- | --- | --- | --- |
+| [Native overlay](native/README.md) | InvoiceShelf /mcp | Existing InvoiceShelf OAuth | 39 upstream + 12 extensions before permission filtering |
+| Python proxy | python -m src.main | Caller bearer token forwarded to the REST API | 109 upstream + 13 purchase tools |
+| [Optional inbox](INTAKE.md) | Same Python proxy with INTAKE_ROOT | Pinned credential for local operations | 7 additional tools, 129 total |
 
-- **🔑 Identity Passthrough** — Extracts the `Authorization: Bearer <token>`
-  header from incoming HTTP requests and forwards it to the InvoiceShelf
-  API without server-side authentication.
-- **👥 Multi-Tenancy** — Uses Python `contextvars` to maintain thread-safe
-  user identity isolation, ensuring all AI-driven actions are scoped to
-  the authenticated user's permissions.
-- **📊 Full InvoiceShelf Coverage** — 109 tools mapped to InvoiceShelf
-  API endpoints across 14 resource domains.
-- **⚡ TOON Optimization** — All list responses are automatically compressed
-  using TOON (Token-Optimized Object Notation) to reduce token consumption
-  and maximize context window efficiency.
-- **⚡ Efficient Gets** — GET responses return only commonly used fields by
-  default. Full objects are available via an `include_all_fields` flag.
-- **🧪 Comprehensive Testing** — 208 automated tests covering all tool
-  domains, run via the test runner pipeline.
-- 🏷️ Tool Annotations — All tools expose standard MCP ToolAnnotations hints (readOnlyHint, destructiveHint, idempotentHint, openWorldHint). The tags field carries grouping metadata (basic/primary/advanced + invoiceshelf).
+The native image patches InvoiceShelf during build. It does not install a module.
+The Python HTTP proxy is unnecessary for the native endpoint. Native queue tools
+require a private bridge. Use separate volumes, identities and sockets per company
+and environment. Keep the proxy behind a trusted access boundary. A bearer header
+alone does not establish a valid backend identity for local operations.
+
+## Extended purchases (InvoiceShelf 3.0.0-alpha.18 API)
+
+This proxy has a separate /mcp endpoint. Keep native OAuth MCP enabled separately.
+Use one stateless process per company, with a matching restricted InvoiceShelf API bearer token
+supplied by the caller over TLS. Keep the proxy private. The proxy has no OAuth issuer.
+Company selection does not replace backend permissions. Test on a disposable company first.
+
+| Tools | Behavior |
+|---|---|
+| lookup_ares | Sends only an eight-digit company number to the Czech public ARES service. Review the result before creating a supplier. |
+| list_suppliers, get_supplier, create_supplier, update_supplier | Checks normalized names and tax IDs. Provide required fields on edits. An address list replaces the old list. |
+| list_bills, get_bill, create_bill_draft | Uses integer minor units, ISO dates and optional purchase tax IDs. Only creates drafts. Checks references for the same supplier. |
+| edit_purchase_expense | Sets supplier, category or notes after checking gross minor units. Existing update_expense still accepts major units. |
+| attach_expense_pdf, attach_bill_pdf, download_purchase_pdf | Base64 PDF, up to 10 MB before encoding. Client message limits may be lower. Upload only when no file exists. |
+| reconcile_george_csv | Read-only preview for base64 UTF-16 BOM or UTF-8 George CSV with Czech headers. CZK debits only. Supply the actual CZK currency ID. |
+
+A payment of 123.45 CZK uses 12345 minor units. Check the company, document and amount before writing.
+Review date/amount candidates manually. The preview does not create expenses or mark bills paid.
+Do not create a bill for an already recorded expense. Duplicate checks are preflight reads, not locks.
+Avoid concurrent edits. Inspect records before retrying interrupted writes.
+Only submit trusted documents. Base64 is transport encoding, not encryption.
+
+### Offline verification
+
+Install the dependencies pinned or constrained in pyproject.toml and run
+`python -m unittest discover -s tests`. The tests use an in-process MCP client and mock HTTP.
+Before rollout verify authentication, company isolation, pagination, a draft bill and a receipt
+round trip against a non-production InvoiceShelf instance. Existing native MCP clients are unchanged.
 
 ## 🔧 Environment Variables
 
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `INVOICESHELF_BASE_URL` | Yes | Docker-internal URL of the InvoiceShelf API |
+| `INVOICESHELF_COMPANY_ID` | Yes for purchases | Positive company ID pinned to this instance. Sent on all API calls. |
 | `MCP_SERVER_PORT` | Yes | Port number the MCP server listens on |
 | `ALLOW_ALL_AGGREGATE` | No | When `true`, aggregate listing tools honor the `include_all_fields` parameter. When `false` (default), the parameter is silently forced to `False` for aggregate list operations. |
 | `IS_STATEFUL` | No | When `true`, uses stateful Streamable HTTP with session tracking. When `false` (default), uses stateless mode. |
@@ -40,13 +59,14 @@ and relationship management.
 1. Ensure you have Python 3.12+ installed.
 2. Install dependencies:
     ```bash
-    pip install fastmcp httpx pydantic uvicorn toon-mcp-server
+    python -m pip install .
     ```
 3. Run the server:
     ```bash
     export INVOICESHELF_BASE_URL=http://localhost:8080
     export INVOICESHELF_PUBLIC_URL=https://invoiceshelf.example.com
-    export MCP_SERVER_PORT=80
+    export INVOICESHELF_COMPANY_ID=1  # replace with the test company ID
+    export MCP_SERVER_PORT=8081
     python -m src.main
     ```
 
@@ -59,30 +79,27 @@ docker build -t invoiceshelf-mcp:latest .
 docker run -d --name invoiceshelf-mcp \
     -e INVOICESHELF_BASE_URL="http://invoiceshelf-app:8080" \
     -e INVOICESHELF_PUBLIC_URL="https://invoiceshelf.example.com" \
+    -e INVOICESHELF_COMPANY_ID=1 \
     -e MCP_SERVER_PORT=80 \
     invoiceshelf-mcp:latest
+```
 
 The MCP server serves at `http://invoiceshelf-mcp:80/mcp`
 (Streamable HTTP).
-```
 
-## ⚠️ Important Notes
+## Operational limits
 
-- **📋 `include_all_fields`** — The `include_all_fields` parameter (available
-  on all `get_*` and `list_*` tools) controls whether all available fields
-  are included in responses. Defaults to `False` for performance; set to
-  `True` only when additional fields are needed.
-- **⚡ TOON Compression** — All list responses are automatically compressed
-  using TOON (Token-Optimized Object Notation) to reduce token
-  consumption by 30-60%.
-- **📝 Required Fields & Defaults** — Each `create_*` tool requires specific
-  key fields (e.g. `name` for resources). All other fields default to
-  empty strings or reasonable values. The company assignment is
-  automatically set to the authenticated user's company for most resources.
+Use stateless HTTP for multiple callers. Stateful sessions require a single trusted
+identity per process. Company headers select a backend context. They do not restrict
+what an overprivileged token can access. Restrict credentials at the backend.
+Keep imports and exports outside the build context. Never commit customer files.
+For a release, audit the installed environment with pip-audit and run the test suite
+against the exact dependency versions built. Python mocks do not validate Laravel
+policies. Test the native image separately before deployment.
 
 ## 🛠️ API Tool Mapping
 
-The server implements 109 MCP tools organized into the following
+The original server implements 109 MCP tools organized into the following
 categories:
 
 ### 🧾 Invoices (10 tools)
