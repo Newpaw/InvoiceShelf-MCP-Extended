@@ -205,3 +205,68 @@ final class ExpenseSupplier extends PurchaseRead
         });
     }
 }
+
+#[Name('link_reviewed_document'), Title('Link verified PDF to expense')]
+#[Description('Confirm buyer, supplier and reference before linking a reviewed queue PDF. Requires exact currency and amount in minor units. Never replaces a receipt.')]
+#[IsReadOnly(false), IsIdempotent, IsDestructive(true), IsOpenWorld(false)]
+final class LinkReviewedDocument extends Workflow
+{
+    protected function writes(): bool { return true; }
+    public function schema(JsonSchema $schema): array
+    {
+        return ['id'=>$schema->string()->required(),'reference'=>$schema->string()->required(),
+                'expense_id'=>$schema->integer()->required(),'supplier_id'=>$schema->integer()->required(),
+                'amount_minor'=>$schema->integer()->required(),'currency'=>$schema->string()->required(),
+                'confirm'=>$schema->boolean()->required()];
+    }
+
+    public function handle(Request $request, McpContext $context): ResponseFactory
+    {
+        abort_unless($this->shouldRegister($context),403);
+        $request->validate(['id'=>'required|regex:/^[0-9a-f]{64}$/','reference'=>'required|string|max:120',
+            'expense_id'=>'required|integer|min:1','supplier_id'=>'required|integer|min:1',
+            'amount_minor'=>'required|integer|min:1','currency'=>'required|string|size:3','confirm'=>'accepted']);
+        $id = (int) $request->get('expense_id');
+        $key = $request->get('id');
+        return \Illuminate\Support\Facades\Cache::lock("mcp-receipt:{$context->company->id}:$id", 90)->block(3,
+            function () use ($request,$context,$key,$id) {
+                $expense = Expense::query()->where('company_id',$context->company->id)->findOrFail($id);
+                $this->authorizeRecord($context,'update',$expense);
+                $currency = strtoupper($request->get('currency'));
+                if ((int)$expense->amount !== (int)$request->get('amount_minor') || $expense->currency->code !== $currency
+                    || (int)$expense->supplier_id !== (int)$request->get('supplier_id')) {
+                    return Response::structured(['error'=>'check_expense_details']);
+                }
+                $manager = app(\App\Domains\Purchases\Contracts\ExpenseReceiptManager::class);
+                $existing = $manager->first($expense);
+                if ($existing && !hash_equals($key, (string)hash_file('sha256',$existing->path))) {
+                    return Response::structured(['error'=>'different_receipt']);
+                }
+                $params = ['id'=>$key,'reference'=>$request->get('reference'),'expense_id'=>$id,
+                    'currency'=>$currency,'amount_minor'=>(int)$expense->amount];
+                $result = $this->send($context,'reserve',$params);
+                if (!isset($result['payload'])) {
+                    if (!$existing && isset($result['linked'])) return Response::structured(['error'=>'missing_linked_receipt']);
+                    return Response::structured($result);
+                }
+                if (!$existing) {
+                    $bytes = base64_decode($result['payload'],true);
+                    abort_unless(is_string($bytes) && strlen($bytes)<=5000000 && hash_equals($key,hash('sha256',$bytes))
+                        && (new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes)==='application/pdf',422);
+                    $file = tempnam(sys_get_temp_dir(),'review-');
+                    abort_if($file === false,500);
+                    try {
+                        abort_unless(file_put_contents($file,$bytes)===strlen($bytes),500);
+                        $manager->attach($expense,new \App\Domains\Purchases\Data\PendingExpenseReceipt($file,$key.'.pdf'));
+                    } finally {
+                        if (is_file($file)) unlink($file);
+                    }
+                }
+                $stored = $manager->first($expense->refresh());
+                if (!$stored || !hash_equals($key,(string)hash_file('sha256',$stored->path))) {
+                    return Response::structured(['error'=>'verify_stored_pdf']);
+                }
+                return Response::structured($this->send($context,'complete',$params));
+            });
+    }
+}

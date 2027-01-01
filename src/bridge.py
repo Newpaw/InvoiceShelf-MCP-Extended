@@ -4,6 +4,7 @@ import collections
 import json
 import os
 import socketserver
+import sqlite3
 from pathlib import Path
 
 from .intake import add, company, database, document, period_key, review
@@ -40,6 +41,42 @@ def dispatch(req):
             raise ValueError("invalid_decision")
         return review(key, req["decision"], req["note"], req.get("vendor") or "",
                       req.get("reference") or "", req["period"], actor)
+    if action in ("reserve", "complete"):
+        expense_id = int(req["expense_id"])
+        if expense_id <= 0:
+            raise ValueError("invalid_expense")
+        with database() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = document(db, key)
+            if row["state"] not in ("reviewed","uploading","linked"):
+                return {"error": "review_required"}
+            if row["kind"] != "pdf" or row["reference"] != req["reference"]:
+                return {"error": "check_reference"}
+            if row["expense_id"] not in (None, expense_id):
+                return {"error": "already_assigned"}
+            if row["state"] == "linked":
+                return {"linked": True, "expense_id": expense_id}
+            if action == "reserve" and row["state"] in ("reviewed", "uploading"):
+                hints = db.execute("SELECT detail FROM hints WHERE id=?", (key,)).fetchone()
+                fields = json.loads(hints[0]).get("fields", {}) if hints else {}
+                if (fields.get("currency") and fields["currency"] != req["currency"]) or (
+                    fields.get("gross_minor") is not None and fields["gross_minor"] != req["amount_minor"]
+                ):
+                    return {"error": "invoice_amount_or_currency_mismatch"}
+                try:
+                    db.execute("UPDATE docs SET expense_id=?,state='uploading' WHERE id=?", (expense_id,key))
+                except sqlite3.IntegrityError:
+                    return {"error": "expense_taken"}
+                result = {"payload": base64.b64encode(row["payload"]).decode()}
+                state = "uploading"
+            elif action == "complete" and row["state"] == "uploading" and row["expense_id"] == expense_id:
+                db.execute("UPDATE docs SET state='linked' WHERE id=?", (key,))
+                state = "linked"
+                result = {"linked": True, "expense_id": expense_id}
+            else:
+                return {"error": "review_required"}
+            db.execute("INSERT INTO events(id,state,note,actor) VALUES(?,?,?,?)", (key,state,str(expense_id),actor))
+            return result
     with database() as db:
         row = document(db, key)
         if action == "statement" and row["kind"] == "statement" and row["state"] != "rejected":
@@ -64,7 +101,7 @@ class Handler(socketserver.StreamRequestHandler):
         try:
             request = json.loads(self.rfile.readline(8000000))
             response = dispatch(request)
-            if request["action"] in ("review", "upload"):
+            if request["action"] in ("review", "upload", "complete", "reserve"):
                 from .summary import publish
                 publish("/summary")
         except ValueError as exc:

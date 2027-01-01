@@ -22,8 +22,23 @@ use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
 use Laravel\Mcp\Server\Tools\Annotations\IsOpenWorld;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
+trait CompanyPilot
+{
+    public function shouldRegister(McpContext $context): bool
+    {
+        $company = (string) $context->company->id;
+        if ($company !== (string) env('PURCHASE_PILOT_COMPANY', '')) return false;
+        $owner = (int) $context->company->owner_id === (int) $context->user->id;
+        $reviewer = in_array((string) $context->user->id, explode(',', (string) env('PURCHASE_REVIEW_USERS', '')), true);
+        if (!$owner && !($reviewer && ($this instanceof PurchaseQueue || $this instanceof PurchaseReview
+            || $this instanceof MatchStatement || $this instanceof IntakeOverview))) return false;
+        return parent::shouldRegister($context);
+    }
+}
+
 abstract class PurchaseRead extends McpTool
 {
+    use CompanyPilot;
     protected function ability(McpContext $context): ?array
     {
         return ['viewAny', Expense::class];
@@ -108,6 +123,7 @@ final class IntakeOverview extends PurchaseRead
 #[IsReadOnly(false), IsIdempotent(false), IsDestructive(true), IsOpenWorld(false)]
 final class AttachReviewedPdf extends McpTool
 {
+    use CompanyPilot;
     protected function writes(): bool
     {
         return true;
@@ -172,6 +188,7 @@ final class AttachReviewedPdf extends McpTool
 #[IsReadOnly(false), IsIdempotent(false), IsDestructive(true), IsOpenWorld(false)]
 final class CreatePurchaseSupplier extends McpTool
 {
+    use CompanyPilot;
     protected function writes(): bool
     {
         return true;

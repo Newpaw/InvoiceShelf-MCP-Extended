@@ -19,7 +19,7 @@ The 129 tools of the Python REST proxy are separate and do not accept OAuth.
 Rollback by restoring the original image and removing the summary mount.
 
 ## Purchase workflow
-The current overlay registers 50 tools before role filtering. Refresh connector tools
+The current overlay registers 51 tools before role filtering. Refresh connector tools
 after deployment. First try purchase_review_queue for an empty test month.
 stage_purchase_document takes base64 PDF or George CSV. Use purchase_review_queue
 for extraction suggestions, match_purchase_statement for candidate IDs (no ledger
@@ -34,6 +34,17 @@ INVOICESHELF_COMPANY_ID identically. Use a private shared /bridge volume for the
 Unix socket. Set its process group to the InvoiceShelf app GID (82 on this image).
 Mount /bridge read-only in the app. No other clients should mount that socket.
 The bridge rejects other companies. Use one deployment per company.
-The DEV access policy allows expense viewers to inspect staged metadata and debit
-candidates, and expense creators on write connections to review. Before real use,
+The pilot requires PURCHASE_PILOT_COMPANY set to the company ID. Extensions default off.
+Only the owner gets all extensions. PURCHASE_REVIEW_USERS is a comma separated list of IDs allowed to view the queue, match statements, see counts and record decisions if their normal permissions also allow it.
 agree on separate bank access and reviewer roles. Do not mix DEV and live data.
+
+Use link_reviewed_document with explicit confirmation and the reviewed reference,
+supplier ID, currency and gross minor units. A matching existing PDF is adopted only
+after comparing SHA-256. A different PDF is never replaced. If interrupted after
+reservation, inspect the receipt, then retry with exactly the same document and
+expense. Failed post-reservation checks leave the document locked for manual review.
+The pilot restriction applies only to additional tools. Native tools retain their
+existing policies. Never mount DEV volumes in production, even for equal IDs.
+Roll back the app using the preceding image and Compose configuration. Retain the
+separate review database and originals. Restoring a pre-cutover database would
+discard later writes and requires separate operator approval.

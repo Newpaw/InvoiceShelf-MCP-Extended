@@ -28,3 +28,25 @@ class WorkflowTests(unittest.TestCase):
         dispatch(dict(args,action="review",decision="rejected",note="fixture"))
         with self.assertRaises(ValueError):
             dispatch(dict(args,action="statement"))
+
+    def test_receipt_recovery(self):
+        def upload(content):
+            return dispatch(dict(self.args, action="upload",format="pdf",
+                                 payload=base64.b64encode(content).decode()))["id"]
+        with patch("src.extract.inspect_pdf",return_value={"fields":{"gross_minor":12345,"currency":"CZK"}}):
+            key = upload(b"%PDF-1.4\n%%EOF")
+            other = upload(b"%PDF-1.4\n%%EOF\n")
+        args = dict(self.args,action="reserve",amount_minor=12345,currency="CZK",id=key,expense_id=1,reference="T")
+        self.assertEqual(dispatch(args)["error"],"review_required")
+        for doc,ref in [(key,"T"),(other,"X")]:
+            dispatch(dict(self.args,action="review",id=doc,reference=ref,vendor="Test",note="fixture",decision="reviewed"))
+        self.assertIn("error",dispatch(dict(args,amount_minor=5)))
+        self.assertIn("error",dispatch(dict(args,currency="USD")))
+        self.assertIn("error",dispatch(dict(args,reference="wrong")))
+        self.assertIn("payload",dispatch(args))
+        self.assertEqual(dispatch(dict(args,id=other,reference="X"))["error"],"expense_taken")
+        self.assertIn("error",dispatch(dict(args,expense_id=2)))
+        self.assertIn("payload",dispatch(args))
+        self.assertTrue(dispatch(dict(args,action="complete"))["linked"])
+        self.assertTrue(dispatch(args)["linked"])
+        self.assertIn("error",dispatch(dict(args,expense_id=3)))
